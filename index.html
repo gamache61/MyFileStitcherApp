@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MySplitandStitchApp</title>
+<style>
+  body {
+    margin: 0;
+    font-family: system-ui, sans-serif;
+    background: #111;
+    color: #eee;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+  }
+  h1 { margin-bottom: 10px; }
+  h2 { margin-top: 25px; }
+  .panel {
+    background: #1b1b1b;
+    border-radius: 10px;
+    padding: 15px 20px;
+    margin: 10px 0;
+    width: 100%;
+    max-width: 900px;
+    box-shadow: 0 0 15px rgba(0,0,0,0.6);
+  }
+  label { display: inline-block; margin: 4px 0; }
+  input[type="number"] { width: 100px; }
+  button {
+    margin-top: 10px;
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: none;
+    background: #ff7a00;
+    color: #000;
+    font-weight: bold;
+    cursor: pointer;
+  }
+  button:hover { background: #ffa033; }
+  pre {
+    background: #000;
+    padding: 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    white-space: pre-wrap;
+  }
+  input[type="file"] { margin: 6px 0; }
+  #partsList a {
+    display: inline-block;
+    margin: 3px 6px;
+    color: #66c2ff;
+    text-decoration: none;
+  }
+  #partsList a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+<h1>MySplitandStitchApp</h1>
+
+<div class="panel">
+  <h2>Splitter</h2>
+
+  <label>Source file:
+    <input type="file" id="fileInput">
+  </label>
+
+  <br><br>
+
+  <label>
+    <input type="radio" name="splitMode" id="modeAuto" checked>
+    Auto Split (recommended)
+  </label>
+  <br>
+
+  <label>
+    <input type="radio" name="splitMode" id="modeParts">
+    Split by number of parts
+  </label>
+  <input type="number" id="inputParts" value="3" min="1">
+
+  <br>
+
+  <label>
+    <input type="radio" name="splitMode" id="modeBytes">
+    Split by bytes per part
+  </label>
+  <input type="number" id="inputBytes" value="30000" min="100">
+
+  <pre id="infoBox">Load a file to see details.</pre>
+
+  <button id="btnSplit">Generate Parts</button>
+
+  <h3>Download links</h3>
+  <div id="partsList">No parts generated yet.</div>
+</div>
+
+<div class="panel">
+  <h2>Stitcher</h2>
+  <p><strong>Step 1:</strong> Select the <em>original.meta</em> file.</p>
+  <input type="file" id="metaInput" accept=".meta,.txt">
+
+  <p><strong>Step 2:</strong> Select all <em>part*.txt</em> files.</p>
+  <input type="file" id="partsInput" multiple accept=".txt">
+
+  <button id="btnStitch">Stitch Files</button>
+  <pre id="stitchInfo"></pre>
+</div>
+
+<script>
+let loadedFile = null;
+
+// UI elements
+const fileInput = document.getElementById("fileInput");
+const modeAuto  = document.getElementById("modeAuto");
+const modeParts = document.getElementById("modeParts");
+const modeBytes = document.getElementById("modeBytes");
+const inputParts = document.getElementById("inputParts");
+const inputBytes = document.getElementById("inputBytes");
+const infoBox = document.getElementById("infoBox");
+const btnSplit = document.getElementById("btnSplit");
+const partsList = document.getElementById("partsList");
+
+const metaInput = document.getElementById("metaInput");
+const partsInput = document.getElementById("partsInput");
+const btnStitch = document.getElementById("btnStitch");
+const stitchInfo = document.getElementById("stitchInfo");
+
+// Load file
+fileInput.addEventListener("change", e => {
+  loadedFile = e.target.files[0] || null;
+  updateInfo();
+});
+
+// Auto split logic
+function autoPartsForSize(size) {
+  if (size < 1_000_000) return 3;
+  if (size < 3_000_000) return 4;
+  if (size < 6_000_000) return 5;
+  return 6;
+}
+
+// Update info display
+function updateInfo() {
+  if (!loadedFile) {
+    infoBox.textContent = "No file loaded.";
+    return;
+  }
+
+  const size = loadedFile.size;
+  let parts = 0;
+  let chunkSize = 0;
+
+  if (modeAuto.checked) {
+    parts = autoPartsForSize(size);
+    chunkSize = Math.ceil(size / parts);
+  } else if (modeParts.checked) {
+    parts = parseInt(inputParts.value, 10);
+    chunkSize = Math.ceil(size / parts);
+  } else {
+    chunkSize = parseInt(inputBytes.value, 10);
+    parts = Math.ceil(size / chunkSize);
+  }
+
+  infoBox.textContent =
+    `File size:      ${size.toLocaleString()} bytes\n` +
+    `Chunk size:     ${chunkSize.toLocaleString()} bytes\n` +
+    `Expected parts: ${parts}`;
+}
+
+inputParts.addEventListener("input", updateInfo);
+inputBytes.addEventListener("input", updateInfo);
+modeAuto.addEventListener("change", updateInfo);
+modeParts.addEventListener("change", updateInfo);
+modeBytes.addEventListener("change", updateInfo);
+
+// Splitter
+btnSplit.addEventListener("click", splitFile);
+
+async function splitFile() {
+  if (!loadedFile) {
+    alert("Load a file first.");
+    return;
+  }
+
+  const size = loadedFile.size;
+  let parts = 0;
+  let chunkSize = 0;
+
+  if (modeAuto.checked) {
+    parts = autoPartsForSize(size);
+    chunkSize = Math.ceil(size / parts);
+  } else if (modeParts.checked) {
+    parts = parseInt(inputParts.value, 10);
+    chunkSize = Math.ceil(size / parts);
+  } else {
+    chunkSize = parseInt(inputBytes.value, 10);
+    parts = Math.ceil(size / chunkSize);
+  }
+
+  const arrayBuffer = await loadedFile.arrayBuffer();
+  const bytes = new Uint8Array(arrayBuffer);
+
+  partsList.innerHTML = "";
+  let index = 0;
+  let partNumber = 1;
+
+  while (index < bytes.length) {
+    const slice = bytes.slice(index, index + chunkSize);
+    const blob = new Blob([slice], { type: "text/plain" });
+
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `part${partNumber}.txt`;
+    a.textContent = `Download part${partNumber}.txt`;
+    partsList.appendChild(a);
+
+    partNumber++;
+    index += chunkSize;
+  }
+
+  // Meta file
+  const metaBlob = new Blob([loadedFile.name], { type: "text/plain" });
+  const metaLink = document.createElement("a");
+  metaLink.href = URL.createObjectURL(metaBlob);
+  metaLink.download = "original.meta";
+  metaLink.textContent = "Download original.meta";
+
+  partsList.appendChild(document.createElement("br"));
+  partsList.appendChild(metaLink);
+}
+
+// Stitcher
+btnStitch.addEventListener("click", stitchFiles);
+
+async function stitchFiles() {
+  const metaFile = metaInput.files[0];
+  const partFiles = Array.from(partsInput.files || []);
+
+  if (!metaFile) {
+    alert("Select the original.meta file first.");
+    return;
+  }
+  if (!partFiles.length) {
+    alert("Select the part*.txt files.");
+    return;
+  }
+
+  const metaText = await metaFile.text();
+  const originalName = metaText.trim() || "stitched_output.html";
+
+  partFiles.sort((a, b) => {
+    const na = extractPartNumber(a.name);
+    const nb = extractPartNumber(b.name);
+    return na - nb;
+  });
+
+  const chunks = [];
+  for (const f of partFiles) {
+    const buf = await f.arrayBuffer();
+    chunks.push(new Uint8Array(buf));
+  }
+
+  const totalLength = chunks.reduce((sum, u8) => sum + u8.length, 0);
+  const stitched = new Uint8Array(totalLength);
+
+  let offset = 0;
+  for (const u8 of chunks) {
+    stitched.set(u8, offset);
+    offset += u8.length;
+  }
+
+  const outBlob = new Blob([stitched], { type: "text/html" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(outBlob);
+  a.download = originalName;
+  a.click();
+}
+
+function extractPartNumber(name) {
+  const m = name.match(/part(\d+)\.txt/i);
+  return m ? parseInt(m[1], 10) : 0;
+}
+</script>
+</body>
+</html>
